@@ -1,0 +1,21 @@
+# 构建产物
+build/
+*.app/
+CMakeCache.txt
+CMakeFiles/
+
+# 生成的数据集（可由 lib-datagen 重新生成）
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# 实验原始数据（可由 run_experiments.sh 重新生成）
+results/raw-*.csv
+results/summary-*.json
+results/logs/
+
+# 系统 / 编辑器
+.DS_Store
+.idea/
+.vscode/
+*.swp
