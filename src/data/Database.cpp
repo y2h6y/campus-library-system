@@ -53,6 +53,40 @@ QStringList schemaStatements()
             "         (status = 'RETURNED' AND return_at IS NOT NULL)),"
             "  CHECK (due_at >= borrow_at)"
             ")"),
+        // 预约表：读者对图书的借阅请求。预约不锁库存，管理员确认时若已无库存则确认失败。
+        // 外键级联删除：图书/读者被删除时，其历史预约一并清理（未处理的预约由业务层先拦截）。
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS reservations ("
+            "  id         INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "  book_id    INTEGER NOT NULL REFERENCES books(id)   ON DELETE CASCADE,"
+            "  reader_id  INTEGER NOT NULL REFERENCES readers(id) ON DELETE CASCADE,"
+            "  created_at TEXT    NOT NULL,"
+            "  expires_at TEXT    NOT NULL,"
+            "  status     TEXT    NOT NULL DEFAULT 'ACTIVE' "
+            "             CHECK (status IN ('ACTIVE','FULFILLED','CANCELLED','EXPIRED')),"
+            "  CHECK (expires_at >= created_at)"
+            ")"),
+        // 同一读者对同一本书只能有一条未处理的预约（数据库级兜底）
+        QStringLiteral(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_reservations_active "
+            "ON reservations(reader_id, book_id) WHERE status = 'ACTIVE'"),
+        // 登录账号表：管理员（不关联读者）或读者账号（关联且仅关联一位读者）。
+        // 密码只保存加盐迭代哈希；读者被删除时其账号一并级联删除。
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS users ("
+            "  id            INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "  username      TEXT    NOT NULL UNIQUE,"
+            "  password_hash TEXT    NOT NULL,"
+            "  role          TEXT    NOT NULL CHECK (role IN ('ADMIN','READER')),"
+            "  reader_id     INTEGER REFERENCES readers(id) ON DELETE CASCADE,"
+            "  created_at    TEXT    NOT NULL,"
+            "  CHECK ((role = 'ADMIN' AND reader_id IS NULL) OR"
+            "         (role = 'READER' AND reader_id IS NOT NULL))"
+            ")"),
+        // 一位读者最多对应一个账号
+        QStringLiteral(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_reader "
+            "ON users(reader_id) WHERE reader_id IS NOT NULL"),
         // 同一读者对同一本书不允许存在两条未归还记录（重复提交的数据库级兜底）
         QStringLiteral(
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_loans_active "

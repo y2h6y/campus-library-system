@@ -58,6 +58,42 @@ struct Loan {
     static QString statusReturned() { return QStringLiteral("RETURNED"); }
 };
 
+/// 预约记录（对应 reservations 表）：读者对某本书的借阅请求
+struct Reservation {
+    qint64  id = 0;
+    qint64  bookId = 0;
+    qint64  readerId = 0;
+    QString createdAt;       ///< 预约时间
+    QString expiresAt;       ///< 有效期至；过期后自动变为 EXPIRED
+    QString status;          ///< ACTIVE / FULFILLED / CANCELLED / EXPIRED
+
+    // 联表查询时填充
+    QString bookTitle;
+    QString isbn;
+    QString readerName;
+    QString readerNo;
+
+    bool active() const { return status == statusActive(); }
+    static QString statusActive()    { return QStringLiteral("ACTIVE"); }
+    static QString statusFulfilled() { return QStringLiteral("FULFILLED"); }
+    static QString statusCancelled() { return QStringLiteral("CANCELLED"); }
+    static QString statusExpired()   { return QStringLiteral("EXPIRED"); }
+};
+
+/// 登录账号（对应 users 表）：管理员，或与某位读者绑定的读者账号
+struct User {
+    qint64  id = 0;
+    QString username;       ///< 登录名；读者账号即读者证号
+    QString role;           ///< ADMIN / READER
+    qint64  readerId = 0;   ///< 读者账号关联的读者主键；管理员为 0
+    QString displayName;    ///< 界面展示用名称（读者姓名 / “管理员”）
+
+    bool isAdmin() const  { return role == roleAdmin(); }
+    bool isReader() const { return role == roleReader(); }
+    static QString roleAdmin()  { return QStringLiteral("ADMIN"); }
+    static QString roleReader() { return QStringLiteral("READER"); }
+};
+
 /// 业务操作的统一返回值：成功标志 + 面向用户的中文提示
 struct OperationResult {
     bool    ok = false;

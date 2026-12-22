@@ -23,6 +23,8 @@ add_library(library_core STATIC
     src/data/ReaderRepository.cpp
     src/data/LoanRepository.cpp
     src/data/StatsRepository.cpp
+    src/data/UserRepository.cpp
+    src/data/ReservationRepository.cpp
     src/service/LibraryService.cpp
 )
 target_include_directories(library_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -45,6 +47,14 @@ add_library(library_ui STATIC
     ui/QueryPage.h
     ui/StatsPage.cpp
     ui/StatsPage.h
+    ui/LoginDialog.cpp
+    ui/LoginDialog.h
+    ui/MyLoansPage.cpp
+    ui/MyLoansPage.h
+    ui/ReservationsPage.cpp
+    ui/ReservationsPage.h
+    ui/MyReservationsPage.cpp
+    ui/MyReservationsPage.h
 )
 target_include_directories(library_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 target_link_libraries(library_ui PUBLIC library_core Qt6::Widgets)

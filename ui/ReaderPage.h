@@ -25,6 +25,7 @@ private slots:
     void onAdd();
     void onEdit();
     void onDelete();
+    void onResetPassword();
 
 private:
     qint64 selectedReaderId() const;

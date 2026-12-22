@@ -87,9 +87,19 @@ BookPage::BookPage(lib::LibraryService &service, QWidget *parent)
     searchRow->addWidget(m_onlyAvailable);
     searchRow->addWidget(searchBtn);
     searchRow->addSpacing(12);
+    m_borrowBtn  = new QPushButton(QStringLiteral("借阅"), this);
+    m_reserveBtn = new QPushButton(QStringLiteral("预约"), this);
+    m_borrowBtn->setToolTip(QStringLiteral("借阅所选图书（借期 30 天），库存立即扣减"));
+    m_reserveBtn->setToolTip(QStringLiteral("预约所选图书，由管理员确认后借出"));
+    m_borrowBtn->setVisible(false);   // 仅读者账号显示
+    m_reserveBtn->setVisible(false);
+
     searchRow->addWidget(addBtn);
     searchRow->addWidget(editBtn);
     searchRow->addWidget(delBtn);
+    searchRow->addSpacing(12);
+    searchRow->addWidget(m_borrowBtn);
+    searchRow->addWidget(m_reserveBtn);
 
     m_table = new QTableWidget(this);
     m_table->setColumnCount(8);
@@ -120,6 +130,42 @@ BookPage::BookPage(lib::LibraryService &service, QWidget *parent)
     connect(editBtn, &QPushButton::clicked, this, &BookPage::onEdit);
     connect(delBtn,  &QPushButton::clicked, this, &BookPage::onDelete);
     connect(m_table, &QTableWidget::doubleClicked, this, &BookPage::onEdit);
+
+    connect(m_borrowBtn,  &QPushButton::clicked, this, &BookPage::onBorrow);
+    connect(m_reserveBtn, &QPushButton::clicked, this, &BookPage::onReserve);
+
+    m_writeButtons = {addBtn, editBtn, delBtn};
+}
+
+void BookPage::setReadOnly(bool readOnly)
+{
+    m_readOnly = readOnly;
+    for (QPushButton *b : m_writeButtons)
+        b->setVisible(!readOnly);
+    m_borrowBtn->setVisible(readOnly);
+    m_reserveBtn->setVisible(readOnly);
+}
+
+void BookPage::onBorrow()
+{
+    const lib::Book book = currentSelection();
+    if (book.id <= 0) {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先选择一本图书"));
+        return;
+    }
+    showResult(m_service.borrowBook(book.id, m_service.currentUser().readerId, 30));
+    refresh();
+}
+
+void BookPage::onReserve()
+{
+    const lib::Book book = currentSelection();
+    if (book.id <= 0) {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先选择一本图书"));
+        return;
+    }
+    showResult(m_service.reserveBook(book.id, m_service.currentUser().readerId));
+    refresh();
 }
 
 void BookPage::refresh()
@@ -171,6 +217,8 @@ lib::Book BookPage::currentSelection() const
 
 void BookPage::onAdd()
 {
+    if (m_readOnly)
+        return;
     lib::Book book;
     if (!editBookDialog(this, book, true))
         return;
@@ -180,6 +228,8 @@ void BookPage::onAdd()
 
 void BookPage::onEdit()
 {
+    if (m_readOnly)
+        return;
     lib::Book book = currentSelection();
     if (book.id <= 0) {
         QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先在表格中选择一本图书"));
@@ -193,6 +243,8 @@ void BookPage::onEdit()
 
 void BookPage::onDelete()
 {
+    if (m_readOnly)
+        return;
     const qint64 id = selectedBookId();
     if (id <= 0) {
         QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先在表格中选择一本图书"));

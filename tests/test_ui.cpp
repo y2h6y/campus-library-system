@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QPushButton>
 #include <QTabWidget>
 #include <QtTest>
 
@@ -27,6 +28,8 @@ private slots:
 
     void mainWindowHasAllPages();
     void windowRenders();
+    void readerWindowHasLimitedPages();
+    void logoutButtonReturnsToLogin();
 
 private:
     void seed();
@@ -93,12 +96,64 @@ void UiTest::mainWindowHasAllPages()
     MainWindow window(*m_service, QStringLiteral(":memory:"));
     auto *tabs = window.findChild<QTabWidget *>();
     QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 5);
+    QCOMPARE(tabs->count(), 6);
     QCOMPARE(tabs->tabText(0), QStringLiteral("图书管理"));
     QCOMPARE(tabs->tabText(1), QStringLiteral("读者管理"));
     QCOMPARE(tabs->tabText(2), QStringLiteral("借阅归还"));
     QCOMPARE(tabs->tabText(3), QStringLiteral("条件查询"));
     QCOMPARE(tabs->tabText(4), QStringLiteral("统计"));
+    QCOMPARE(tabs->tabText(5), QStringLiteral("预约管理"));
+}
+
+void UiTest::readerWindowHasLimitedPages()
+{
+    QVERIFY(m_service->login(QStringLiteral("S2023001"), QStringLiteral("123456")).ok);
+    MainWindow window(*m_service, QStringLiteral(":memory:"));
+    auto *tabs = window.findChild<QTabWidget *>();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("图书查询"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("我的借阅"));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("我的预约"));
+    // 读者可以借阅和预约，但不应出现图书/读者的增删改按钮
+    bool hasBorrow = false, hasReserve = false;
+    for (auto *b : window.findChildren<QPushButton *>()) {
+        if (!b->isVisibleTo(&window))
+            continue;
+        if (b->text() == QStringLiteral("借阅"))   hasBorrow = true;
+        if (b->text() == QStringLiteral("预约"))   hasReserve = true;
+        QVERIFY2(b->text() != QStringLiteral("新增") && b->text() != QStringLiteral("修改")
+                     && b->text() != QStringLiteral("删除") && b->text() != QStringLiteral("登记"),
+                 qPrintable(QStringLiteral("读者窗口出现写操作按钮：%1").arg(b->text())));
+    }
+    QVERIFY2(hasBorrow && hasReserve, "读者窗口缺少“借阅”或“预约”按钮");
+    // 读者窗口的图书页不应出现写操作按钮
+    for (auto *b : window.findChildren<QPushButton *>()) {
+        const QString t = b->text();
+        QVERIFY2(t != QStringLiteral("新增") && t != QStringLiteral("修改") && t != QStringLiteral("删除")
+                     || !b->isVisibleTo(&window),
+                 qPrintable(QStringLiteral("读者窗口出现写操作按钮：%1").arg(t)));
+    }
+}
+
+void UiTest::logoutButtonReturnsToLogin()
+{
+    QVERIFY(m_service->login(QStringLiteral("admin"), QStringLiteral("admin123")).ok);
+    MainWindow window(*m_service, QStringLiteral(":memory:"));
+    window.show();
+    QTest::qWait(100);
+
+    QPushButton *logoutBtn = nullptr;
+    for (auto *b : window.findChildren<QPushButton *>()) {
+        if (b->text() == QStringLiteral("退出登录"))
+            logoutBtn = b;
+    }
+    QVERIFY2(logoutBtn != nullptr, "窗口内没有“退出登录”按钮");
+    QVERIFY(!window.loggedOut());
+
+    logoutBtn->click();
+    QVERIFY(window.loggedOut());          // main() 据此回到登录框
+    QVERIFY(!window.isVisible());
 }
 
 void UiTest::windowRenders()

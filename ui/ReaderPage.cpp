@@ -74,6 +74,7 @@ ReaderPage::ReaderPage(lib::LibraryService &service, QWidget *parent)
     auto *addBtn    = new QPushButton(QStringLiteral("登记"), this);
     auto *editBtn   = new QPushButton(QStringLiteral("修改"), this);
     auto *delBtn    = new QPushButton(QStringLiteral("删除"), this);
+    auto *resetBtn  = new QPushButton(QStringLiteral("重置密码"), this);
 
     toolbar->addWidget(new QLabel(QStringLiteral("检索："), this));
     toolbar->addWidget(m_keyword, 1);
@@ -82,6 +83,7 @@ ReaderPage::ReaderPage(lib::LibraryService &service, QWidget *parent)
     toolbar->addWidget(addBtn);
     toolbar->addWidget(editBtn);
     toolbar->addWidget(delBtn);
+    toolbar->addWidget(resetBtn);
 
     m_table = new QTableWidget(this);
     m_table->setColumnCount(6);
@@ -107,6 +109,7 @@ ReaderPage::ReaderPage(lib::LibraryService &service, QWidget *parent)
     connect(addBtn,  &QPushButton::clicked, this, &ReaderPage::onAdd);
     connect(editBtn, &QPushButton::clicked, this, &ReaderPage::onEdit);
     connect(delBtn,  &QPushButton::clicked, this, &ReaderPage::onDelete);
+    connect(resetBtn, &QPushButton::clicked, this, &ReaderPage::onResetPassword);
     connect(m_table, &QTableWidget::doubleClicked, this, &ReaderPage::onEdit);
 }
 
@@ -185,6 +188,21 @@ void ReaderPage::onDelete()
         return;
     showResult(m_service.removeReader(id));
     refresh();
+}
+
+void ReaderPage::onResetPassword()
+{
+    const lib::Reader reader = currentSelection();
+    if (reader.id <= 0) {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先选择一位读者"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("重置密码"),
+                              QStringLiteral("确定把 %1（%2）的登录密码重置为初始密码吗？")
+                                  .arg(reader.name, reader.readerNo))
+            != QMessageBox::Yes)
+        return;
+    showResult(m_service.resetReaderPassword(reader.id));
 }
 
 void ReaderPage::showResult(const lib::OperationResult &result)

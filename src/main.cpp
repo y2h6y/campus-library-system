@@ -1,3 +1,4 @@
+#include "LoginDialog.h"
 #include "MainWindow.h"
 #include "library/Database.h"
 #include "library/LibraryService.h"
@@ -92,9 +93,20 @@ int main(int argc, char *argv[])
 
     lib::LibraryService service(db);
     if (parser.isSet(demoOption))
-        seedDemoData(service);
+        seedDemoData(service); // 演示数据在登录之前以内部身份写入
 
-    MainWindow window(service, dbPath);
-    window.show();
-    return app.exec();
+    // 登录 → 主窗口；“退出登录”后回到登录框，关闭登录框则退出程序
+    while (true) {
+        service.logout();
+        LoginDialog login(service);
+        if (login.exec() != QDialog::Accepted)
+            return 0;
+
+        MainWindow window(service, dbPath);
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.show();
+        app.exec();
+        if (!window.loggedOut())
+            return 0;
+    }
 }
