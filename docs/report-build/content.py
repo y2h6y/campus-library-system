@@ -85,6 +85,32 @@ p('（3）模拟验证。以固定随机种子生成 1 千、1 万、10 万条�
 p('（4）系统实现与测试。基于 Qt 6 Widgets 实现管理员与读者两套界面，使用 Qt Test 编写单元测试与界面冒烟测试，'
   '并通过故障注入方式对借还事务进行一致性验证，最后总结系统的不足与改进方向。')
 
+h2('国内外研究现状')
+p('图书馆管理系统是信息管理系统中发展较早、应用较广的一类。国外以图书馆集成管理系统（Integrated Library System，ILS）为代表，'
+  '商业产品与开源产品并存。开源方面，Koha 是较早出现的开源图书馆集成系统，采用浏览器/服务器架构，基于 Perl 与 MySQL/MariaDB 实现，'
+  '覆盖编目、流通、读者管理和联机公共目录检索等功能[[R:koha]]；Evergreen 以 PostgreSQL 为后端，面向多馆联合的大型图书馆网络[[R:evergreen]]。'
+  '这类系统功能完整、标准化程度高，但部署依赖 Web 服务器和数据库服务器，需要专人维护，配置项也很多。')
+p('国内高校图书馆普遍采用商业化的图书馆集成管理系统，同样基于客户端/服务器或浏览器/服务器架构，并与校园统一身份认证、一卡通等系统集成，'
+  '主要服务于校级图书馆的大规模馆藏。与之相对，院系资料室、实验室图书角和学生社团图书室等小型图书室数量多、藏书少、人员少，'
+  '通常没有条件接入校级系统，日常管理多依靠纸质登记簿或电子表格。教学实践中实现的图书管理系统多采用 Java Web 或 C# 桌面程序加关系数据库的方案，'
+  '一般侧重功能实现，对数据规模增长后的查询性能、借还操作中途失败时的数据一致性等工程问题关注较少。')
+p('在技术路线上，嵌入式数据库为单机小型系统提供了另一种选择。SQLite 官方文档指出，SQLite 适合作为桌面应用程序的本地数据存储和应用文件格式，'
+  '而不适合多客户端高并发写入的场景[[R:whentouse]]；这恰好与小型图书室“单机、单管理员、数据量中等”的特点吻合。'
+  '同时，事务的原子性、一致性、隔离性和持久性理论[[R:haerder,gray]]与 B-Tree 索引[[R:comer]]已经非常成熟，'
+  '关键在于结合具体业务把它们用对，并通过实验验证其效果与边界。')
+p('综上，本课题不追求大而全的图书馆集成功能，而是定位于“单机部署、零运维”的校园小型图书室：在保证借还数据一致性和基本权限控制的前提下，'
+  '提供管理员与读者两种角色的完整业务流程，并用可复现的实验说明索引与事务这两项关键设计的收益和局限。')
+h2('本文组织结构')
+p('本文共分为四章及结论，各部分内容安排如下：')
+p('第1章为绪论，介绍课题的目的、意义与主要研究内容，分析国内外相关系统的现状，说明本课题的定位。')
+p('第2章为系统需求分析，从经济、技术和操作三个方面论证可行性，以用例图分析登录与账号管理、图书管理、读者管理、借阅归还、预约管理、'
+  '条件查询和统计分析七类功能需求，提出非功能需求，并比较存储方案与开发工具。')
+p('第3章为系统设计，给出三层体系结构和功能结构，详细设计登录与权限、图书与读者信息管理、借阅归还、预约与自助借阅、查询与统计五个模块以及业务逻辑层接口，'
+  '完成数据库概念模型与物理模型设计，并在合成数据集上对索引方案进行模拟验证。')
+p('第4章为系统实现与测试，介绍开发环境与项目结构，给出登录、借阅、归还三个核心算法的流程与代码，展示管理员与读者界面的实现效果，'
+  '并通过单元测试、一致性验证和界面测试对系统进行验证，记录测试中发现的问题及修复方法。')
+p('结论部分总结本文的主要工作，分析系统的不足并提出后续改进方向。')
+
 # =====================================================================
 h1('系统需求分析')
 h2('可行性论证')
@@ -102,11 +128,11 @@ p('本系统开发周期约为 8 周（2026 年 11 月中旬至 2027 年 1 月�
   '不需要购买服务器或商业数据库许可。系统运行时只需一台普通的 Windows、macOS 或 Linux 计算机，'
   '对图书室而言几乎没有额外硬件投入。因此，本系统开发在经济上是可行的。')
 h4('技术可行性分析')
-p('本系统开发采用 C++17 语言[1]和 Qt 6 Widgets 框架[2]实现桌面界面，采用 Qt SQL 模块的 QSQLITE 驱动访问 SQLite 数据库，'
+p('本系统开发采用 C++17 语言[[R:stroustrup]]和 Qt 6 Widgets 框架[[R:blanchette]]实现桌面界面，采用 Qt SQL 模块的 QSQLITE 驱动访问 SQLite 数据库，'
   '使用 CMake 组织构建、使用 Qt Test 编写自动化测试。Qt 是成熟的跨平台 GUI 框架，其信号槽机制便于界面与业务逻辑解耦；'
-  'Qt SQL 提供参数化查询和事务接口（transaction/commit/rollback）[3]，可直接用于防止 SQL 注入和实现事务回滚；'
-  'Qt Core 自带 HMAC-SHA256 实现，可据此实现 PBKDF2 口令哈希，无需引入额外的第三方加密库[15,16]；'
-  'SQLite 是嵌入式关系数据库，支持 B-Tree 索引、事务、外键和 CHECK 约束，并提供 EXPLAIN QUERY PLAN 用于检查查询计划[4,5]。'
+  'Qt SQL 提供参数化查询和事务接口（transaction/commit/rollback）[[R:qtsql]]，可直接用于防止 SQL 注入和实现事务回滚；'
+  'Qt Core 自带 HMAC-SHA256 实现，可据此实现 PBKDF2 口令哈希，无需引入额外的第三方加密库[[R:kaliski,owasp]]；'
+  'SQLite 是嵌入式关系数据库，支持 B-Tree 索引、事务、外键和 CHECK 约束，并提供 EXPLAIN QUERY PLAN 用于检查查询计划[[R:owens,eqp]]。'
   '预约功能只需增加一张预约表和若干带状态条件的 UPDATE 语句，读者自助借阅只需把借阅入口的权限条件从“仅管理员”放宽为“管理员或读者本人”，'
   '均可复用现有的借阅事务，不涉及新的技术难点。上述技术资料丰富、社区活跃，开发者已具备 C++ 与数据库课程基础。'
   '因此，本系统开发在技术上是可行的。')
@@ -118,33 +144,13 @@ p('系统启动后先登录，再按角色进入对应界面：管理员界面�
 
 h2('系统需求分析')
 h3('系统功能需求概述')
-p('根据系统设计目标，本文设计的校园图书借阅管理系统主要功能包括登录与账号管理、图书管理、读者管理、借阅归还、预约管理、条件查询和统计分析七个部分，'
-  '各功能需求简要介绍如下：')
-p('1．登录与账号管理功能')
-p('系统有管理员和读者两种角色。管理员使用内置账号 admin 登录；读者使用读者证号作为登录名，登记读者时系统自动创建账号，初始密码统一为 123456。'
-  '登录后用户可以修改自己的密码（至少 6 位，需校验原密码）；读者忘记密码时，由管理员重置为初始密码。'
-  '密码不以明文保存，只保存加盐哈希。')
-p('2．图书管理功能')
-p('图书管理功能用于维护馆藏图书信息，包括新增、修改、删除和检索图书。每本图书记录 ISBN、题名、作者、出版社、分类、'
-  '总册数和可借册数，其中 ISBN 必须唯一，册数不能为负数，可借册数不能超过总册数；存在未归还借阅记录或未处理预约的图书不允许删除。'
-  '新增、修改、删除仅管理员可用；读者可以检索图书，并对选中的图书自助借阅或预约。')
-p('3．读者管理功能')
-p('读者管理功能（仅管理员）用于登记、修改、删除和检索读者，并可重置读者密码。读者信息包括读者证号、姓名、类型（学生/教师）、院系和状态，'
-  '读者证号必须唯一；状态分为“正常”和“冻结”，冻结读者禁止借阅和预约；存在未归还记录或未处理预约的读者不允许删除。')
-p('4．借阅归还功能')
-p('借阅时根据读者证号和图书 ISBN 完成借阅登记，借期可在 1～365 天内选择，系统需校验读者状态、库存以及是否重复借阅，'
-  '成功后扣减库存并生成借阅记录；管理员可代任何读者借阅，读者可为自己自助借阅（借期固定 30 天），但不能替他人借阅。'
-  '归还时在在借清单中选中记录后完成归还，系统需拒绝重复归还并恢复库存；归还只能由管理员办理。')
-p('5．预约管理功能')
-p('读者对图书提交预约（任何图书都可预约，包括当前可借的图书），系统校验读者状态、是否已借未还、是否已有未处理预约，'
-  '预约有效期为 3 天，过期自动失效；读者可以查看并取消自己的预约。管理员在“预约管理”页查看全部预约，'
-  '可以确认借出（转为正式借阅）或取消预约。预约不锁库存，确认借出时才扣减库存。')
-p('6．条件查询功能')
-p('管理员可按题名、作者、分类、ISBN 对图书进行组合查询，并可只显示可借图书，也可按读者证号查询任一读者的全部借阅历史（含已归还记录）；'
-  '读者可以检索图书，并在“我的借阅”“我的预约”页查看自己的借阅记录（逾期未还的记录以红色标出）和预约状态。')
-p('7．统计分析功能')
-p('统计分析功能（仅管理员）展示馆藏概况（图书种数、馆藏总册数、可借册数、读者人数、在借与逾期记录数）、图书分类分布、借阅次数最多的热门图书以及逾期未还清单。')
-
+p('根据系统设计目标，本文设计的校园图书借阅管理系统主要功能包括登录与账号管理、图书管理、读者管理、借阅归还、预约管理、条件查询和统计分析七个部分。'
+  '其中，登录与账号管理负责管理员与读者两种角色的登录、修改密码和重置密码，读者账号即读者证号，初始密码统一为 123456，密码只保存加盐哈希；'
+  '图书管理与读者管理负责基础数据的维护，保证 ISBN、读者证号唯一，册数合法，有未归还记录或未处理预约时不允许删除；'
+  '借阅归还负责借书、还书和库存的扣减与恢复，管理员可代任何读者借阅，读者可为自己自助借阅，归还只能由管理员办理；'
+  '预约管理允许读者对图书提交预约（有效期 3 天，不锁库存），由管理员确认后转为借阅；'
+  '条件查询提供图书多条件组合查询、读者借阅历史和读者本人的借阅与预约记录；'
+  '统计分析为管理员提供馆藏概况、分类分布、借阅热门图书和逾期清单。各项功能的具体需求在下一节结合用例图逐一分析。')
 h3('系统功能需求分析')
 p('系统有管理员和读者两类使用者：管理员拥有全部功能；读者可以检索图书、为自己借阅或预约图书、查看并取消自己的预约、查看自己的借阅记录和修改自己的密码；'
   '基础数据维护、归还、预约确认和统计分析只对管理员开放。下面按功能模块分别给出用例分析。'
@@ -213,7 +219,7 @@ p('采用分层、模块化的设计：界面层不直接执行 SQL，业务规�
   '核心库与界面库分离编译，命令行工具和测试程序可以直接复用。')
 
 h3('技术方案比较与工具选择')
-p('在需求分析阶段，需要确定数据的存储方式和开发工具[6,7]。针对“文件存储＋STL 容器”和“SQLite 关系数据库”两种方案，从查询效率、'
+p('在需求分析阶段，需要确定数据的存储方式和开发工具[[R:wangshan,zhanghaifan]]。针对“文件存储＋STL 容器”和“SQLite 关系数据库”两种方案，从查询效率、'
   '持久化可靠性、实现成本、可维护性和适用条件五个维度进行了比较，结果如' + T('tbl-storage') + '所示。')
 tbl('tbl-storage', '两种存储方案比较',
     ['比较维度', '文件存储＋STL 容器', 'SQLite 关系数据库'],
@@ -250,7 +256,7 @@ p('系统采用“界面层—业务逻辑层—数据访问层”三层体系�
   '封装全部参数化 SQL、数据库连接配置、密码哈希、建表与索引管理。')
 fig('arch', 'arch.png', 13.5, '系统体系结构图')
 p('这种分层方式的好处是：业务规则与权限校验只有一处实现，界面和命令行工具（数据生成、基准测试、一致性验证）可以复用同一套核心库；'
-  '数据库连接启用了外键约束（PRAGMA foreign_keys=ON）、WAL 日志模式[8]和 5 秒的忙等待超时（busy_timeout=5000），以提升可靠性。')
+  '数据库连接启用了外键约束（PRAGMA foreign_keys=ON）、WAL 日志模式[[R:wal]]和 5 秒的忙等待超时（busy_timeout=5000），以提升可靠性。')
 h3('系统功能结构设计')
 p('按照系统的功能需求分析结果，遵循模块化程序设计的基本思想，设计校园图书借阅管理系统主要由登录与账号、图书管理、读者管理、借阅归还、预约管理、条件查询和统计分析七个功能模块组成，'
   '系统的功能结构如' + F('func') + '所示：')
@@ -309,11 +315,11 @@ tbl('tbl-validate', '图书与读者信息校验规则',
 h3('借阅归还模块设计')
 p('借阅归还模块是系统的核心。设计时重点考虑两类风险：一是“校验通过后、写入之前状态被改变”的时间窗问题，二是事务执行到一半出错导致库存与记录不一致。'
   '针对前者，所有校验都在事务开启之后重新执行一次，并把“判断库存”与“扣减库存”合并为一条带条件的 UPDATE 语句'
-  '（WHERE available_copies > 0），只有影响行数恰好为 1 时才认为扣减成功；针对后者，扣减库存、写入借阅记录以及消掉该读者对此书的预约处在同一事务中，任一环节失败立即回滚[9,10]。'
+  '（WHERE available_copies > 0），只有影响行数恰好为 1 时才认为扣减成功；针对后者，扣减库存、写入借阅记录以及消掉该读者对此书的预约处在同一事务中，任一环节失败立即回滚[[R:haerder,gray]]。'
   '此外，数据库中建立了部分唯一索引 ux_loans_active(reader_id, book_id) WHERE return_at IS NULL，即使业务层校验被绕过，'
   '同一读者对同一本书也不可能存在两条未归还记录。'
   '借阅入口的权限条件是“管理员，或读者本人”；归还入口仅管理员可用。'
-  f'借阅归还模块的防护措施如{T("tbl-loan-rules")}所示，具体流程见 4.1 节。')
+  f'借阅归还模块的防护措施如{T("tbl-loan-rules")}所示，具体流程见 4.2 节。')
 tbl('tbl-loan-rules', '借阅归还业务规则与防护措施',
     ['业务规则', '业务层措施', '数据库层措施'],
     [['只有本人或管理员能发起借阅', '入口处校验 canAccessReader(readerId)', '—'],
@@ -361,6 +367,33 @@ p('查询模块将题名、作者、分类、ISBN 和“仅显示可借”等条
   '“我的预约”页按读者 id 查询 reservations 表并关联图书信息，预约管理页按“未处理在前、其余按时间倒序”列出全部预约。'
   '统计模块通过聚合查询（COUNT、SUM、GROUP BY）计算馆藏概况、分类分布和借阅热门排行，逾期清单的判定条件为“未归还且应还时间早于当前时间”，仅管理员可用。')
 
+h3('业务逻辑层接口设计')
+p('业务逻辑层以 LibraryService 类作为界面层访问数据的唯一入口。所有会修改数据的接口统一返回 OperationResult 结构，包含是否成功（ok）、'
+  '面向用户的中文提示（message）和新记录主键（id）三个字段，界面层只需根据 ok 选择弹出“成功”或“操作失败”对话框并显示 message，'
+  '不需要理解数据库错误码；查询类接口直接返回实体列表，越权调用时返回空列表而不是抛出异常，使界面层的处理保持简单。')
+p('每个接口在函数入口处先完成权限校验：requireAdmin() 用于仅限管理员的操作，canAccessReader(readerId) 用于“管理员，或读者本人”的操作。'
+  '接口的划分与各模块一一对应，主要接口及其调用权限如' + T('tbl-api') + '所示：')
+tbl('tbl-api', 'LibraryService 主要接口',
+    ['接口', '功能说明', '调用权限'],
+    [['login / logout', '校验账号与口令并建立会话；退出时清除会话', '所有用户'],
+     ['changePassword', '校验原密码后修改本人密码（新密码至少 6 位）', '已登录用户'],
+     ['resetReaderPassword', '把读者密码重置为 123456，读者无账号时补建账号', '管理员'],
+     ['addBook / updateBook / removeBook', '图书增删改；删除前检查未归还记录与未处理预约', '管理员'],
+     ['searchBooks', '按关键字、分类、仅显示可借等条件检索图书，返回总数', '所有用户'],
+     ['addReader / updateReader / removeReader', '读者增删改；在同一事务中同步创建、改名账号', '管理员'],
+     ['searchReaders', '按证号、姓名、院系检索读者', '管理员（读者调用返回空）'],
+     ['borrowBook', '借阅事务：复查资格与库存、条件扣减、写记录、消预约', '管理员；读者仅限本人'],
+     ['returnLoan', '归还事务：核验未归还、标记归还、恢复库存', '管理员'],
+     ['reserveBook / cancelReservation', '提交预约（有效期 3 天）；取消未处理的预约', '管理员；读者仅限本人'],
+     ['fulfillReservation', '确认预约并调用借阅事务借出', '管理员'],
+     ['reservations / readerReservations', '全部预约列表 / 指定读者的预约列表', '管理员 / 管理员或本人'],
+     ['readerLoans', '指定读者的全部借阅记录（含已归还）', '管理员；读者仅限本人'],
+     ['activeLoans / overdueLoans', '在借清单 / 逾期清单', '管理员'],
+     ['stats / categoryDistribution / topBorrowedBooks', '馆藏概况、分类分布、借阅热门图书', '管理员']],
+    widths=[5.6, 6.8, 3.8], left=(0, 1))
+p('需要说明的是，命令行工具（数据生成、基准测试、一致性验证）和自动化测试直接创建 LibraryService 实例而不登录，此时 isAdmin() 返回真，'
+  '按受信任的内部调用方处理；图形界面的 main() 函数则在显示主窗口之前强制弹出登录框，未登录无法进入任何功能页面。')
+
 h2('数据库设计')
 h3('数据库概念模型设计')
 h4('数据库E-R图设计')
@@ -370,9 +403,11 @@ p('根据系统实际需求，本文设计的校园图书借阅管理系统包�
   '每位读者至多拥有一个登录账号（一对零或一），管理员账号不对应读者。系统总体E-R图如' + F('er') + '所示：')
 fig('er', 'er.png', 15.5, '系统总体E-R图')
 h3('数据库物理模型设计')
-p('根据E-R图，系统共设计 books（图书表）、readers（读者表）、loans（借阅记录表）、reservations（预约表）和 users（账号表）五张表，'
-  f'表结构分别如{T("tbl-books")}至{T("tbl-users")}所示。'
-  '库存采用整数字段 available_copies 存储，而不是每次通过统计在借记录派生，这样读取更快；其一致性由“条件更新＋事务＋CHECK 约束”共同保证，预约不参与库存计算。')
+p('根据E-R图，系统共设计 books（图书表）、readers（读者表）、loans（借阅记录表）、reservations（预约表）和 users（账号表）五张表。'
+  '所有表的主键均为自增整数 id，时间字段统一以“yyyy-MM-dd HH:mm:ss”格式的文本保存，便于直接按字符串比较判断逾期与过期；'
+  '状态类字段使用 CHECK 约束限定取值，外键在数据库连接建立时通过 PRAGMA foreign_keys=ON 启用。')
+p('图书表保存馆藏图书的基本信息和库存。库存采用整数字段 available_copies 存储，而不是每次通过统计在借记录派生，这样读取更快；'
+  '其一致性由“条件更新＋事务＋CHECK 约束”共同保证，预约不参与库存计算。图书表的结构如' + T('tbl-books') + '所示：')
 tbl('tbl-books', '图书表（books）',
     ['字段名', '数据类型', '约束', '说明'],
     [['id', 'INTEGER', '主键，自增', '图书编号'],
@@ -385,6 +420,7 @@ tbl('tbl-books', '图书表（books）',
      ['available_copies', 'INTEGER', 'NOT NULL，CHECK ≥ 0 且 ≤ total_copies', '可借册数'],
      ['created_at', 'TEXT', 'NOT NULL', '入库时间']],
     widths=[3.6, 2.6, 6.0, 4.0])
+p('读者表保存读者的基本信息与借阅资格状态，读者证号同时作为该读者的登录名。读者表的结构如' + T('tbl-readers') + '所示：')
 tbl('tbl-readers', '读者表（readers）',
     ['字段名', '数据类型', '约束', '说明'],
     [['id', 'INTEGER', '主键，自增', '读者编号'],
@@ -395,6 +431,8 @@ tbl('tbl-readers', '读者表（readers）',
      ['status', 'TEXT', "CHECK IN ('ACTIVE','FROZEN')", '状态：正常/冻结'],
      ['created_at', 'TEXT', 'NOT NULL', '登记时间']],
     widths=[3.6, 2.6, 6.0, 4.0])
+p('借阅记录表由“借阅”联系转化而来，每借出一册图书产生一条记录，归还时只更新状态与归还时间，不删除记录，因此可以完整保留借阅历史。'
+  '两个外键都设置为 ON DELETE RESTRICT，与业务层的删除前检查一起防止误删仍有借阅记录的图书或读者。借阅记录表的结构如' + T('tbl-loans') + '所示：')
 tbl('tbl-loans', '借阅记录表（loans）',
     ['字段名', '数据类型', '约束', '说明'],
     [['id', 'INTEGER', '主键，自增', '借阅记录号'],
@@ -405,6 +443,8 @@ tbl('tbl-loans', '借阅记录表（loans）',
      ['return_at', 'TEXT', '可为空', '归还时间，未归还为空'],
      ['status', 'TEXT', "CHECK IN ('BORROWED','RETURNED')，且与 return_at 是否为空保持一致", '借阅状态']],
     widths=[3.0, 2.4, 7.2, 3.6])
+p('预约表由读者与图书之间的“预约”联系转化而来。与借阅记录不同，预约记录不影响库存，图书或读者被删除时其历史预约随之级联删除'
+  '（未处理的预约由业务层在删除前拦截）。预约表的结构如' + T('tbl-reservations') + '所示：')
 tbl('tbl-reservations', '预约表（reservations）',
     ['字段名', '数据类型', '约束', '说明'],
     [['id', 'INTEGER', '主键，自增', '预约记录号'],
@@ -414,6 +454,7 @@ tbl('tbl-reservations', '预约表（reservations）',
      ['expires_at', 'TEXT', 'NOT NULL，CHECK expires_at ≥ created_at', '有效期至'],
      ['status', 'TEXT', "NOT NULL，默认 ACTIVE，CHECK IN ('ACTIVE','FULFILLED','CANCELLED','EXPIRED')", '预约状态']],
     widths=[3.0, 2.4, 7.2, 3.6])
+p('账号表保存登录账号。CHECK 约束保证管理员账号不关联读者、读者账号必须关联一位读者；读者被删除时其账号级联删除。账号表的结构如' + T('tbl-users') + '所示：')
 tbl('tbl-users', '账号表（users）',
     ['字段名', '数据类型', '约束', '说明'],
     [['id', 'INTEGER', '主键，自增', '账号编号'],
@@ -441,15 +482,17 @@ tbl('tbl-index', '索引设计',
 h2('索引方案的模拟验证')
 p('为了在系统交付前预测数据规模增长后的查询性能，并验证索引设计是否合理，本文构造了一个虚拟运行场景：用 lib-datagen 工具以固定随机种子 20261116 '
   '生成三档合成数据集，再用 lib-benchmark 工具在同一台计算机、同一编译配置下对比有/无辅助索引时三类查询的耗时。数据全部为合成数据，'
-  f'姓名由字表组合、读者证号为序号，不含任何真实个人信息。实验环境与数据集规模分别如{T("tbl-env")}、{T("tbl-dataset")}所示。')
+  '姓名由字表组合、读者证号为序号，不含任何真实个人信息。实验所用的软硬件环境（同时也是系统的开发与测试环境）如' + T('tbl-env') + '所示：')
 tbl('tbl-env', '实验环境',
     ['项目', '取值'],
     [['操作系统', f"{ENV['os']}，{ENV['kernel']}，{ENV['cpu_arch']}"],
      ['处理器 / 内存', f"{ENV['cpu']} / {ENV['memory_gb']} GB"],
      ['编译器', ENV['compiler']],
      ['Qt / SQLite', f"Qt {ENV['qt_version']} / SQLite 3.51.0"],
-     ['构建方式', 'CMake，Release 模式']],
+     ['构建与测试工具', 'CMake 3.30.2（Release 模式），CTest，Qt Test']],
     widths=[4.0, 12.2], left=(1,))
+p('三档数据集按 1∶10∶100 的比例放大，读者数与借阅记录数随图书数同比增长；图书题名由“前缀＋主题＋序号”组合而成，'
+  '每本书 1～5 册，约 3% 的读者为冻结状态，借阅记录中 70% 已归还、30% 在借。各数据集的规模如' + T('tbl-dataset') + '所示：')
 tbl('tbl-dataset', '数据集规模',
     ['数据集', '图书（条）', '读者（条）', '借阅记录（条）', '重复轮数', '每轮样本数'],
     [[DS_NAME[d], b, r, l, str(J[d]['reps']), str(J[d]['samples_per_group'])]
@@ -457,23 +500,29 @@ tbl('tbl-dataset', '数据集规模',
     widths=[2.4, 2.8, 2.8, 3.0, 2.4, 2.8])
 p('测量方法为：每组 50 条查询参数（一半命中、一半未命中），每种模式先预热 5 轮、再正式测量 30 轮；单轮耗时包含 prepare、execute 和取回结果行，'
   '与程序实际调用方式一致；切换索引模式后执行 ANALYZE，索引构建与 ANALYZE 的时间不计入查询耗时；同时对每种模式的结果集合排序后计算哈希值，'
-  f'用于核对索引是否改变查询结果。三类查询的结果分别如{T("tbl-q1")}、{T("tbl-q2")}、{T("tbl-q3")}所示（单位：微秒/次），中位数对比如{F("bench")}所示。')
-HEAD = ['数据集', '无索引中位数', '有索引中位数', '无索引P95', '有索引P95', '加速比', '结果集合']
-W7 = [2.0, 2.5, 2.5, 2.3, 2.3, 2.3, 2.3]
-tbl('tbl-q1', '题名精确查询（WHERE title = ?）', HEAD, scen_rows(0), widths=W7)
-tbl('tbl-q2', "题名包含式模糊查询（WHERE title LIKE '%关键字%'）", HEAD, scen_rows(1), widths=W7)
-tbl('tbl-q3', '读者借阅记录检索（WHERE reader_id = ?）', HEAD, scen_rows(2), widths=W7)
+  '用于核对索引是否改变查询结果。')
+p('三类查询中，题名精确查询（WHERE title = ?）是辅助索引 idx_books_title 的目标场景；题名包含式模糊查询（WHERE title LIKE \'%关键字%\'）'
+  '作为对照组，用来检验普通索引的收益边界；读者借阅记录检索（WHERE reader_id = ?）查询该读者的全部借阅记录（含已归还），对应辅助索引 idx_loans_reader。'
+  '三类查询在三档数据规模下的测试结果如' + T('tbl-q') + '所示：')
+QROWS = []
+for k, name in enumerate(['题名精确查询', '题名包含式模糊查询', '读者借阅记录检索']):
+    for row in scen_rows(k):
+        QROWS.append([name if row[0] == DS_NAME['1k'] else ''] + row)
+tbl('tbl-q', '有/无索引时三类查询的耗时（单位：微秒/次）',
+    ['查询场景', '数据集', '无索引中位数', '有索引中位数', '无索引P95', '有索引P95', '加速比', '结果集合'],
+    QROWS, widths=[3.8, 1.6, 1.9, 1.9, 1.75, 1.75, 1.6, 1.9], left=(0,))
+p('为了直观比较三类查询在不同规模下的差异，将有、无索引时的中位数耗时画在同一对数坐标中，如' + F('bench') + '所示：')
 fig('bench', 'bench.png', 16.0, '有/无索引时三类查询的中位数耗时对比（对数坐标）')
 p('从实验结果可以得到以下结论：')
 p(f'（1）索引对等值查询的收益随数据规模显著放大。题名精确查询在 1 千、1 万、10 万条规模下的加速比分别约为 {sp(0,"1k"):.1f} 倍、'
   f'{sp(0,"10k"):.1f} 倍和 {sp(0,"100k"):.0f} 倍；无索引时耗时随数据量近似线性增长，而有索引时耗时稳定在 4～6 微秒，几乎与数据量无关。'
   f'查询计划也由 SCAN books 变为 SEARCH books USING COVERING INDEX idx_books_title (title=?)。读者借阅记录检索同样如此，10 万条规模下加速约 {sp(2,"100k"):.0f} 倍。')
-p(f'（2）索引的收益存在明确边界。题名包含式模糊查询由于使用了前导通配符，B-Tree 索引[11]无法定位区间，有索引时查询计划仍然是扫描（SCAN），'
+p(f'（2）索引的收益存在明确边界。题名包含式模糊查询由于使用了前导通配符，B-Tree 索引[[R:comer]]无法定位区间，有索引时查询计划仍然是扫描（SCAN），'
   f'加速比只有 {sp(1,"1k"):.2f}～{sp(1,"100k"):.2f} 倍。这一点改善来自“覆盖索引扫描”——索引页只存放题名，比扫描整行数据更窄，而不是来自索引查找。'
   '因此不能把精确查询的结论直接套用到模糊查询上。')
 p('（3）“表上已有包含该列的索引”不等于“查询能用上索引”。loans 表原本已有部分唯一索引 ux_loans_active(reader_id, book_id)，'
   '但它带有 WHERE return_at IS NULL 条件，只覆盖未归还记录，而读者借阅历史需要查询全部记录，因此在未建立 idx_loans_reader 时仍走全表扫描。'
-  '判断索引是否生效应以 EXPLAIN QUERY PLAN 的实际输出为准[5,12]。')
+  '判断索引是否生效应以 EXPLAIN QUERY PLAN 的实际输出为准[[R:eqp,optimizer]]。')
 p('（4）索引不改变查询语义，但有写入代价。三档规模、三类查询中，有/无索引的结果集合哈希完全一致。索引构建与写入成本如' + T('tbl-cost') + '所示：'
   f'10 万条规模下建立 idx_books_title 用时约 {IB["100k"]["idx_books_title"]:.1f} 毫秒；批量插入 2 万行时，带索引的耗时约为无索引的 1.5 倍。')
 tbl('tbl-cost', '索引构建耗时与写入成本（单位：毫秒）',
@@ -488,19 +537,43 @@ p('需要说明该模拟实验的局限性：写入成本实验每档只运行�
   '综合来看，系统在 10 万条规模下常用查询仍为微秒级，满足 2.2.3 节提出的性能需求。')
 h2('本章小结')
 p('本章首先给出了系统的三层体系结构和功能结构；然后对登录与权限、图书与读者信息管理、借阅归还、预约与自助借阅、查询与统计五个模块进行了详细设计，'
-  '重点说明了密码哈希、业务层权限校验、预约不锁库存与确认预约复用借阅事务的设计取舍，以及借还操作的多层防护措施；'
+  '重点说明了密码哈希、业务层权限校验、预约不锁库存与确认预约复用借阅事务的设计取舍，以及借还操作的多层防护措施，并给出了业务逻辑层的接口设计；'
   '接着完成了数据库E-R图和五张数据表、八个索引的物理设计；最后在合成数据构成的虚拟场景中对索引方案进行了模拟验证，量化了索引的收益、边界和代价。')
 
 # =====================================================================
 h1('系统实现与测试')
+h2('开发环境与项目结构')
+p('系统在 macOS 上开发和测试，开发与测试使用的计算机、操作系统、编译器和 Qt/SQLite 版本与 3.4 节的实验环境相同，'
+  '构建与测试工具为 CMake 3.30.2、CTest 和 Qt Test，源码使用 Git 2.50 进行版本管理。代码只依赖 Qt 6 与 SQLite（由 Qt 的 QSQLITE 驱动内置），'
+  '没有使用平台相关的接口，在 Linux 上安装 Qt 6 后可按相同步骤构建。')
+p('项目按三层结构组织目录：include/library 存放业务层与数据访问层的头文件，src/data 为数据访问层实现，src/service 为业务逻辑层实现，ui 为界面层，'
+  'tools 为三个命令行实验工具，tests 为单元测试与界面测试。业务层与数据访问层编译为静态库 library_core，界面层编译为 library_ui，'
+  '主程序、命令行工具和测试程序分别链接这两个库，因此测试与工具使用的是和图形界面完全相同的业务代码。'
+  '各目录的内容与规模如' + T('tbl-tree') + '所示：')
+tbl('tbl-tree', '项目目录结构与代码规模',
+    ['目录', '主要内容', '文件数', '代码行数'],
+    [['include/library', '实体定义、各 Repository 与 LibraryService 头文件', '9', '574'],
+     ['src/data', 'Database 与 Book/Reader/Loan/Reservation/User/Stats 仓储实现', '7', '1358'],
+     ['src/service', 'LibraryService：登录、权限、借还事务、预约', '1', '566'],
+     ['src/main.cpp', '程序入口：解析参数、写入演示数据、登录循环', '1', '112'],
+     ['ui', '登录框、主窗口与 9 个功能页面', '21', '1808'],
+     ['tools', 'lib-datagen / lib-benchmark / lib-consistency', '3', '1298'],
+     ['tests', '单元测试 test_core、界面测试 test_ui', '2', '815'],
+     ['scripts', '一键实验脚本与结果汇总脚本', '2', '267']],
+    widths=[3.2, 8.4, 2.0, 2.6], left=(1,))
+p('构建时在项目根目录执行“cmake -S . -B build”配置、“cmake --build build”编译，得到图形界面主程序 campus-library、三个命令行工具和两个测试程序；'
+  '“ctest”可一次运行全部自动化测试。首次运行时若数据库文件不存在会自动创建并建表，同时创建内置管理员账号；'
+  '使用“--demo”参数可以写入少量演示数据，便于直接体验。')
+
 h2('核心算法实现')
 p('登录与口令校验算法、借阅事务算法和归还事务算法是本系统的核心算法：前者决定了谁能进入系统、能做什么，后两者决定了库存与借阅记录能否始终保持一致。'
   '预约确认与读者自助借阅都复用借阅事务算法，不另写一套借书逻辑。')
 p('登录算法的基本思路是：先检查输入非空，再按登录名查询账号，并用账号中保存的盐和迭代次数对输入口令重新计算 PBKDF2-HMAC-SHA256，与保存的摘要做常数时间比较；'
   '账号不存在和口令错误返回同一提示。若登录名不存在、但恰好是一位尚无账号的读者（例如账号体系上线前登记的读者）的读者证号，则按默认规则自动补建账号后再校验，使旧数据库可以平滑升级。'
   f'登录算法的具体流程见 3.2.1 节{F("flow-login")}。')
-p('口令哈希与校验的代码实现如下（节选自 src/data/UserRepository.cpp）：')
+p('口令哈希的核心函数实现如下（节选自 src/data/UserRepository.cpp）：')
 code('''// PBKDF2-HMAC-SHA256（RFC 8018），输出 32 字节，只需要第 1 个分组
+// 存储格式：pbkdf2-sha256$迭代次数$盐(hex)$摘要(hex)，每个账号独立 16 字节随机盐，迭代 10000 次
 QByteArray pbkdf2Sha256(const QByteArray &password, const QByteArray &salt, int iterations)
 {
     QByteArray block = salt;
@@ -512,75 +585,45 @@ QByteArray pbkdf2Sha256(const QByteArray &password, const QByteArray &salt, int 
         for (int j = 0; j < t.size(); ++j)
             t[j] = static_cast<char>(static_cast<unsigned char>(t[j]) ^ static_cast<unsigned char>(u[j]));
     }
-    return t;
-}
-
-// 存储格式：pbkdf2-sha256$迭代次数$盐(hex)$摘要(hex)，每个账号独立随机盐
-bool UserRepository::verifyPassword(const QString &password, const QString &stored)
-{
-    const QStringList parts = stored.split('$');
-    if (parts.size() != 4 || parts.at(0) != "pbkdf2-sha256") return false;
-    bool ok = false;
-    const int iterations = parts.at(1).toInt(&ok);
-    if (!ok || iterations <= 0) return false;
-    const QByteArray salt     = QByteArray::fromHex(parts.at(2).toLatin1());
-    const QByteArray expected = QByteArray::fromHex(parts.at(3).toLatin1());
-    return constantTimeEqual(pbkdf2Sha256(password.toUtf8(), salt, iterations), expected);
+    return t;    // 校验时用保存的盐与迭代次数重算，再与保存的摘要做常数时间比较
 }''')
 p('借阅事务算法的基本思路是“事务内复查＋条件更新＋失败即回滚”：'
   '先校验操作者身份（管理员，或读者本人）并检查不依赖数据库状态的参数，然后开启事务，在事务内重新查询读者状态、图书库存和是否已有未归还记录，再用带条件的 UPDATE 扣减库存，'
   '接着插入借阅记录、把该读者对此书的未处理预约置为已借出，最后提交；任一步骤失败都执行 ROLLBACK 并返回中文失败原因。'
   f'借阅算法的具体流程如{F("flow-borrow")}所示：')
 fig('flow-borrow', 'flow-borrow.png', 10.5, '借阅事务算法流程图')
-p('借阅事务算法的代码实现如下（节选自 src/service/LibraryService.cpp，省略了用于测试的故障注入分支；'
+p('借阅事务算法的代码实现如下（节选自 src/service/LibraryService.cpp，省略了参数检查和用于测试的故障注入分支，并合并了部分校验语句；'
   '管理员代借、读者自助借阅、管理员确认预约三种入口最终都调用 borrowInTransaction）：')
 code('''OperationResult LibraryService::borrowBook(qint64 bookId, qint64 readerId, int loanDays)
 {
-    // 管理员可为任何读者借阅；读者只能为自己借阅
-    if (!canAccessReader(readerId))
+    if (!canAccessReader(readerId))              // 管理员可代任何读者借阅；读者只能为自己借阅
         return OperationResult::failure(kDenied);
     return borrowInTransaction(bookId, readerId, loanDays);
 }
 
 OperationResult LibraryService::borrowInTransaction(qint64 bookId, qint64 readerId, int loanDays)
 {
-    if (bookId <= 0 || readerId <= 0)
-        return OperationResult::failure("请先选择读者与图书");
-    if (loanDays <= 0 || loanDays > 365)
-        return OperationResult::failure("借期须在 1~365 天之间");
-
     QSqlDatabase &db = m_db.db();
-    if (!db.transaction())
-        return OperationResult::failure("开启事务失败");
-    auto rollback = [&db](const QString &msg) {
-        db.rollback();
-        return OperationResult::failure(msg);
-    };
-    // 以下校验全部在事务内重新执行，避免校验与写入之间状态被改变
-    Reader reader;
-    if (!m_readers.findById(readerId, &reader).ok) return rollback("读者不存在");
-    if (!reader.active())  return rollback("读者状态为冻结，禁止借阅");
-    Book book;
-    if (!m_books.findById(bookId, &book).ok) return rollback("图书不存在");
-    if (book.availableCopies <= 0) return rollback("库存不足：该图书当前无可借册数");
-    if (m_loans.hasActiveLoan(readerId, bookId))
-        return rollback("该读者已借阅此书且尚未归还，拒绝重复提交");
+    if (!db.transaction()) return OperationResult::failure("开启事务失败");
+    auto rollback = [&db](const QString &msg) { db.rollback(); return OperationResult::failure(msg); };
 
-    QString err;
+    // 以下校验全部在事务内重新执行，避免“校验通过后、写入之前”状态被改变
+    Reader reader; Book book; QString err;
+    if (!m_readers.findById(readerId, &reader).ok || !reader.active()) return rollback("读者不存在或已冻结");
+    if (!m_books.findById(bookId, &book).ok)     return rollback("图书不存在");
+    if (book.availableCopies <= 0)               return rollback("库存不足：该图书当前无可借册数");
+    if (m_loans.hasActiveLoan(readerId, bookId)) return rollback("该读者已借阅此书且尚未归还");
+
     // UPDATE books SET available_copies = available_copies - 1
-    //  WHERE id = ? AND available_copies > 0   （影响行数必须为 1）
+    //  WHERE id = ? AND available_copies > 0        （影响行数必须为 1）
     if (!m_loans.decrementStock(bookId, &err)) return rollback(err);
-
     const QDateTime now = QDateTime::currentDateTime();
     qint64 newId = 0;
     if (!m_loans.insertLoan(bookId, readerId, now.toString(kTimeFormat),
                             now.addDays(loanDays).toString(kTimeFormat), &newId, &err))
         return rollback(err);
-
-    // 借阅成功即视为该读者对此书的预约已兑现（自助借阅与管理员确认预约走同一条路径）
-    if (!m_reservations.fulfillActive(readerId, bookId, &err))
-        return rollback("更新预约状态失败");
-
+    if (!m_reservations.fulfillActive(readerId, bookId, &err))   // 消掉该读者对此书的预约
+        return rollback(err);
     if (!db.commit()) { db.rollback(); return OperationResult::failure("提交失败"); }
     return OperationResult::success("借阅成功", newId);
 }''')
@@ -627,7 +670,7 @@ p('10．“我的预约”页面显示本人提交的预约及其状态（待确
 fig('shot-rres', 'reader-reservations.png', 15.0, '我的预约页面（读者）')
 
 h2('系统测试')
-p('系统测试采用 Qt Test 框架[13]编写自动化测试，并通过 CTest 统一运行，测试设计参考了等价类划分与边界值分析的方法[14]。测试数据库使用内存数据库（:memory:），每个测试用例前重新建库并写入固定的测试夹具：'
+p('系统测试采用 Qt Test 框架[[R:qttest]]编写自动化测试，并通过 CTest 统一运行，测试设计参考了等价类划分与边界值分析的方法[[R:myers]]。测试数据库使用内存数据库（:memory:），每个测试用例前重新建库并写入固定的测试夹具：'
   '图书 A（3 册）、图书 B（0 册）、图书 C（2 册），正常读者甲、乙和一位冻结读者（登记读者时自动创建了对应账号）。这样各用例互不影响，结果可重复。')
 h3('单元测试')
 p('单元测试程序 lib-tests 共包含 29 个测试用例，覆盖图书校验、借阅、归还、故障回滚、删除保护、查询、登录与权限以及预约与自助借阅八个方面，全部通过（Totals: 31 passed, 0 failed，'
@@ -713,6 +756,21 @@ p('界面测试程序 lib-ui-tests 在离屏模式（QT_QPA_PLATFORM=offscreen�
   '三是点击窗口内的“退出登录”按钮后，窗口关闭并标记为已退出（main() 据此回到登录框）；'
   '四是写入演示数据、完成一次借阅后对窗口完整绘制和截图。测试结果为全部通过（Totals: 6 passed，其中 2 项为框架自带的初始化与清理）。'
   '该测试保证了界面层与业务层的集成、按角色显示界面的逻辑以及退出登录入口在无显示器的环境中也能被自动验证。')
+h3('测试中发现的问题与修复')
+p('在开发、实验和测试过程中先后发现并修复了若干问题。其中一部分由自动化测试直接暴露，一部分来自基准测试的查询计划，'
+  '还有一部分来自实际试用和界面截图检查。这些问题的现象、原因与处理方法如' + T('tbl-issues') + '所示：')
+tbl('tbl-issues', '测试中发现的问题与修复',
+    ['编号', '问题现象', '原因', '解决办法', '发现方式'],
+    [['1', '新增作者、院系等可选字段为空的记录时报 NOT NULL 约束错误', 'Qt 把未赋值的 QString 绑定为 SQL NULL', '数据访问层用 dbText() 把空值统一转为空串', '开发阶段'],
+     ['2', '已有含 reader_id 的索引时，读者借阅历史查询仍为全表扫描', '部分唯一索引带 WHERE return_at IS NULL，只覆盖未归还记录', '增加辅助索引 idx_loans_reader，用 EXPLAIN QUERY PLAN 验证', '基准测试'],
+     ['3', '预约过期后，管理员的预约管理页仍显示“待确认”', '过期处理只在读者查询、取消和确认时执行', '管理员列表接口在返回前统一执行过期处理', '单元测试 T29'],
+     ['4', '放开读者自助借阅后，越权测试中“读者为本人借阅”不再被拒绝', '权限规则调整后，原测试预期已过时', '越权用例改为“替他人借阅”，并新增自助借阅用例 T26', '单元测试 T20'],
+     ['5', 'macOS 上找不到“退出登录”，无法切换到读者账号', 'macOS 下 Qt 菜单栏显示在屏幕顶部，窗口内没有可见入口', '状态栏增加“退出登录”按钮，并补充界面测试', '用户试用'],
+     ['6', '“我的预约”页状态文字“待管理员确认”被截断', '状态列宽度不足', '状态文字改为“待确认”', '截图检查']],
+    widths=[1.2, 4.0, 4.0, 4.4, 2.6], left=(1, 2, 3))
+p('从这些问题可以看出：第 1、2 类问题与所用框架和数据库的具体行为有关，只有在真实运行和查看查询计划时才会暴露，说明“以实际输出为准”的验证方式是必要的；'
+  '第 3、4 类问题由自动化测试及时发现，说明在调整业务规则时同步维护测试用例，可以有效防止规则之间互相冲突；'
+  '第 5、6 类问题属于易用性问题，自动化测试难以覆盖，需要结合实际试用和界面检查发现。')
 h3('测试局限性')
 p('本系统的测试仍有以下不足：界面测试只验证了窗口构建、按角色显示的标签页、按钮可见性和绘制，没有模拟用户点击、输入等完整交互流程，登录框本身也只做了人工截图检查；单元测试和一致性验证都在单进程中执行，'
   '没有覆盖多个程序实例同时写入同一数据库文件的并发场景；故障注入只覆盖了借还事务中的三个故障点，未覆盖磁盘写满、数据库文件损坏等外部故障；'
@@ -720,9 +778,10 @@ p('本系统的测试仍有以下不足：界面测试只验证了窗口构建�
   '预约方面没有测试多个读者预约同一本书时的排队顺序（系统按管理员确认的先后处理，没有自动排队规则），也没有测试过期检查在长时间无人操作时的表现。'
   '这些将作为后续完善测试的方向。')
 h2('本章小结')
-p('本章首先给出了登录与口令校验、借阅事务和归还事务三个核心算法的流程与代码实现，说明了“事务内复查＋条件更新＋失败即回滚”的设计思路，以及预约确认和自助借阅如何复用借阅事务；'
+p('本章首先介绍了开发环境与项目结构；然后给出了登录与口令校验、借阅事务和归还事务三个核心算法的流程与代码实现，说明了“事务内复查＋条件更新＋失败即回滚”的设计思路，以及预约确认和自助借阅如何复用借阅事务；'
   '然后展示了登录页面、管理员六个功能页面和读者三个页面的实现效果；'
-  '最后通过 29 个单元测试用例（含 10 个登录与权限用例、4 个预约与自助借阅用例）、46 项一致性检查和界面冒烟测试对系统进行了验证，测试全部通过，并分析了测试本身的局限性。')
+  '最后通过 29 个单元测试用例（含 10 个登录与权限用例、4 个预约与自助借阅用例）、46 项一致性检查和界面冒烟测试对系统进行了验证，测试全部通过，'
+  '并记录了开发与测试中发现的 6 个问题及修复方法，分析了测试本身的局限性。')
 
 # =====================================================================
 CONCLUSION = [
@@ -747,24 +806,27 @@ CONCLUSION = [
     '为预约增加排队顺序与到期提醒，并实现数据库定期备份与恢复。',
 ]
 
-REFS = [
-    '王珊，萨师煊．数据库系统概论[M]．第5版．北京：高等教育出版社，2014．',
-    '张海藩，牟永敏．软件工程导论[M]．第6版．北京：清华大学出版社，2013．',
-    'STROUSTRUP B．The C++ Programming Language[M]．4th ed．Boston：Addison-Wesley，2013．',
-    'BLANCHETTE J，SUMMERFIELD M．C++ GUI Programming with Qt 4[M]．2nd ed．Upper Saddle River：Prentice Hall，2008．',
-    'OWENS M．The Definitive Guide to SQLite[M]．Berkeley：Apress，2006．',
-    'COMER D．The Ubiquitous B-Tree[J]．ACM Computing Surveys，1979，11(2)：121-137．',
-    'HAERDER T，REUTER A．Principles of Transaction-Oriented Database Recovery[J]．ACM Computing Surveys，1983，15(4)：287-317．',
-    'GRAY J，REUTER A．Transaction Processing：Concepts and Techniques[M]．San Francisco：Morgan Kaufmann，1993．',
-    'MYERS G J，BADGETT T，SANDLER C．The Art of Software Testing[M]．3rd ed．Hoboken：Wiley，2011．',
-    'SQLite Consortium．The SQLite Query Optimizer Overview[EB/OL]．https://www.sqlite.org/optoverview.html．',
-    'SQLite Consortium．EXPLAIN QUERY PLAN[EB/OL]．https://www.sqlite.org/eqp.html．',
-    'SQLite Consortium．Write-Ahead Logging[EB/OL]．https://www.sqlite.org/wal.html．',
-    'The Qt Company．Qt SQL[EB/OL]．https://doc.qt.io/qt-6/qtsql-index.html．',
-    'The Qt Company．Qt Test Overview[EB/OL]．https://doc.qt.io/qt-6/qtest-overview.html．',
-    'KALISKI B．PKCS #5：Password-Based Cryptography Specification Version 2.0[S]．RFC 2898，IETF，2000．',
-    'OWASP Foundation．Password Storage Cheat Sheet[EB/OL]．https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html．',
-]
+REFS = {
+    'wangshan': '王珊，萨师煊．数据库系统概论[M]．第5版．北京：高等教育出版社，2014．',
+    'zhanghaifan': '张海藩，牟永敏．软件工程导论[M]．第6版．北京：清华大学出版社，2013．',
+    'stroustrup': 'STROUSTRUP B．The C++ Programming Language[M]．4th ed．Boston：Addison-Wesley，2013．',
+    'blanchette': 'BLANCHETTE J，SUMMERFIELD M．C++ GUI Programming with Qt 4[M]．2nd ed．Upper Saddle River：Prentice Hall，2008．',
+    'owens': 'OWENS M．The Definitive Guide to SQLite[M]．Berkeley：Apress，2006．',
+    'comer': 'COMER D．The Ubiquitous B-Tree[J]．ACM Computing Surveys，1979，11(2)：121-137．',
+    'haerder': 'HAERDER T，REUTER A．Principles of Transaction-Oriented Database Recovery[J]．ACM Computing Surveys，1983，15(4)：287-317．',
+    'gray': 'GRAY J，REUTER A．Transaction Processing：Concepts and Techniques[M]．San Francisco：Morgan Kaufmann，1993．',
+    'myers': 'MYERS G J，BADGETT T，SANDLER C．The Art of Software Testing[M]．3rd ed．Hoboken：Wiley，2011．',
+    'optimizer': 'SQLite Consortium．The SQLite Query Optimizer Overview[EB/OL]．https://www.sqlite.org/optoverview.html．',
+    'eqp': 'SQLite Consortium．EXPLAIN QUERY PLAN[EB/OL]．https://www.sqlite.org/eqp.html．',
+    'wal': 'SQLite Consortium．Write-Ahead Logging[EB/OL]．https://www.sqlite.org/wal.html．',
+    'qtsql': 'The Qt Company．Qt SQL[EB/OL]．https://doc.qt.io/qt-6/qtsql-index.html．',
+    'qttest': 'The Qt Company．Qt Test Overview[EB/OL]．https://doc.qt.io/qt-6/qtest-overview.html．',
+    'kaliski': 'KALISKI B．PKCS #5：Password-Based Cryptography Specification Version 2.0[S]．RFC 2898，IETF，2000．',
+    'owasp': 'OWASP Foundation．Password Storage Cheat Sheet[EB/OL]．https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html．',
+    'koha': 'Koha Community．Koha Library Software[EB/OL]．https://koha-community.org/．',
+    'evergreen': 'Evergreen Project．Evergreen：Open Source Library Software[EB/OL]．https://evergreen-ils.org/．',
+    'whentouse': 'SQLite Consortium．Appropriate Uses For SQLite[EB/OL]．https://www.sqlite.org/whentouse.html．',
+}
 
 
 # ---------------- 图表自动编号 ----------------
@@ -782,6 +844,13 @@ def finalize():
         elif it[0] == 'tbl':
             nt += 1
             tblnum[it[1]] = f'表{ch}-{nt}'
+    # 格式要求：每个图、表的正上方必须紧跟一句“……如图X所示 / 如表X所示”
+    for i, it in enumerate(C):
+        if it[0] in ('fig', 'tbl'):
+            token = ('[[F:%s]]' if it[0] == 'fig' else '[[T:%s]]') % it[1]
+            prev = C[i - 1] if i > 0 else None
+            if not (prev and prev[0] == 'p' and token in prev[1] and '如' + token in prev[1]):
+                raise SystemExit(f'{it[0]} {it[1]} 的正上方缺少“如…所示”的引用句')
     referenced = set(re.findall(r'\[\[[FT]:([\w-]+)\]\]', ' '.join(str(x) for x in C)))
     missing = referenced - set(fignum) - set(tblnum)
     if missing:
@@ -807,28 +876,30 @@ def finalize():
 C[:] = finalize()
 
 
-# ---- 按首次引用顺序重排参考文献编号（顺序编码制） ----
-def _renumber():
+# ---- 参考文献：按首次引用顺序编号（顺序编码制） ----
+def _cite():
     order = []
     texts = [x[1] for x in C if x[0] == 'p'] + CONCLUSION
     for t in texts:
-        for grp in re.findall(r'\[(\d+(?:,\d+)*)\]', t):
-            for n in grp.split(','):
-                if int(n) not in order:
-                    order.append(int(n))
-    for i in range(1, len(REFS) + 1):
-        if i not in order:
-            order.append(i)
-    new = {old: k + 1 for k, old in enumerate(order)}
+        for grp in re.findall(r'\[\[R:([\w,]+)\]\]', t):
+            for k in grp.split(','):
+                if k not in REFS:
+                    raise SystemExit(f'引用了不存在的参考文献：{k}')
+                if k not in order:
+                    order.append(k)
+    unused = [k for k in REFS if k not in order]
+    if unused:
+        raise SystemExit(f'以下参考文献未被正文引用：{unused}')
+    num = {k: i + 1 for i, k in enumerate(order)}
 
     def fix(t):
-        return re.sub(r'\[(\d+(?:,\d+)*)\]',
-                      lambda m: '[' + ','.join(str(v) for v in sorted(new[int(n)] for n in m.group(1).split(','))) + ']', t)
+        return re.sub(r'\[\[R:([\w,]+)\]\]',
+                      lambda m: '[' + ','.join(str(v) for v in sorted(num[k] for k in m.group(1).split(','))) + ']', t)
 
-    for k, x in enumerate(C):
+    for i, x in enumerate(C):
         if x[0] == 'p':
-            C[k] = ('p', fix(x[1]))
-    REFS[:] = [REFS[old - 1] for old in order]
+            C[i] = ('p', fix(x[1]))
+    return [REFS[k] for k in order]
 
 
-_renumber()
+REFS = _cite()

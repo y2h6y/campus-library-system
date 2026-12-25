@@ -22,6 +22,43 @@ d = docx.Document(SRC)
 P = d.paragraphs
 
 
+# ---------------- 正文格式（课程要求） ----------------
+# 正文：宋体小四；数字与英文 Times New Roman；首行缩进 2 个汉字；单倍行距；段前段后 0 磅
+def enforce_body_style(style):
+    pPr = style.element.get_or_add_pPr()
+    for tag in ('w:spacing', 'w:ind'):
+        old = pPr.find(qn(tag))
+        if old is not None:
+            pPr.remove(old)
+    sp = OxmlElement('w:spacing')
+    sp.set(qn('w:before'), '0'); sp.set(qn('w:beforeLines'), '0')
+    sp.set(qn('w:after'), '0'); sp.set(qn('w:afterLines'), '0')
+    sp.set(qn('w:line'), '240'); sp.set(qn('w:lineRule'), 'auto')
+    ind = OxmlElement('w:ind')
+    ind.set(qn('w:firstLineChars'), '200'); ind.set(qn('w:firstLine'), '480')
+    pPr.append(sp); pPr.append(ind)
+    rPr = style.element.get_or_add_rPr()
+    rf = rPr.find(qn('w:rFonts'))
+    if rf is None:
+        rf = OxmlElement('w:rFonts'); rPr.insert(0, rf)
+    for k, v in (('w:ascii', 'Times New Roman'), ('w:hAnsi', 'Times New Roman'),
+                 ('w:cs', 'Times New Roman'), ('w:eastAsia', '宋体')):
+        rf.set(qn(k), v)
+    for tag in ('w:sz', 'w:szCs'):
+        el = rPr.find(qn(tag))
+        if el is None:
+            el = OxmlElement(tag); rPr.append(el)
+        el.set(qn('w:val'), '24')   # 小四 = 12 磅
+
+
+enforce_body_style(d.styles['正文首行缩进'])
+
+# 图题、表题：五号、居中，前后各 3 磅
+cap = d.styles['Caption']
+cap.paragraph_format.space_before = Pt(3)
+cap.paragraph_format.space_after = Pt(3)
+
+
 def find(style, text, start=0):
     for i in range(start, len(P)):
         if P[i].style.name == style and P[i].text.strip() == text:
@@ -121,8 +158,8 @@ def table(caption, head, rows, widths, left):
             cp = cell.paragraphs[0]
             cp.style = d.styles['Normal']
             cp.paragraph_format.first_line_indent = Cm(0)
-            cp.paragraph_format.space_before = Pt(1.5)
-            cp.paragraph_format.space_after = Pt(1.5)
+            cp.paragraph_format.space_before = Pt(0.5)
+            cp.paragraph_format.space_after = Pt(0.5)
             cp.paragraph_format.line_spacing = 1.0
             cp.alignment = WD_ALIGN_PARAGRAPH.LEFT if (ri > 0 and ci in left) else WD_ALIGN_PARAGRAPH.CENTER
             r = cp.add_run(str(val))
@@ -142,7 +179,6 @@ def table(caption, head, rows, widths, left):
         if ri == 0:
             trPr.append(OxmlElement('w:tblHeader'))
         trPr.append(OxmlElement('w:cantSplit'))
-    para('正文首行缩进')
     return t
 
 
@@ -174,16 +210,18 @@ def code_block(text):
         r.bold = False
         r.font.size = Pt(8.5)
         r._r.get_or_add_rPr().get_or_add_rFonts().set(qn('w:eastAsia'), '宋体')
-    para('正文首行缩进')
 
 
 STY = {'h1': 'Heading 1', 'h2': 'Heading 2', 'h3': 'Heading 3', 'h4': 'Heading 4'}
-for item in K.C:
+for idx, item in enumerate(K.C):
     kind = item[0]
     if kind in STY:
         para(STY[kind], item[1])
     elif kind == 'p':
-        para('正文首行缩进', item[1])
+        bp = para('正文首行缩进', item[1])
+        # “如图/表X所示”的引用句与紧随其后的图表排在同一页
+        if idx + 1 < len(K.C) and K.C[idx + 1][0] in ('fig', 'tbl'):
+            bp.paragraph_format.keep_with_next = True
     elif kind == 'fig':
         figure(item[1], item[2], item[3])
     elif kind == 'tbl':
